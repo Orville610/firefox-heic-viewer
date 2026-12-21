@@ -1,0 +1,12 @@
+{
+	"addons": {
+		"heic-viewer@rville.dev": {
+			"updates": [
+				{
+					"version": "1.2.0",
+					"update_link": "https://github.com/Orville610/firefox-heic-viewer/releases/download/v1.2.0/heic_viewer-1.2.0.xpi"
+				}
+			]
+		}
+	}
+}

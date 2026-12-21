@@ -1,0 +1,85 @@
+name: Release Firefox Add-on
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-sign:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install web-ext
+        run: npm install --global web-ext
+
+      - name: Sign extension (Unlisted)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          web-ext sign \
+            --channel=unlisted \
+            --source-dir=. \
+            --artifacts-dir=./web-ext-artifacts \
+            --ignore-files="updates.json" ".github/**" "README.md"
+
+      - name: Upload XPI to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: web-ext-artifacts/*.xpi
+
+      - name: Update updates.json
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          export VERSION="${TAG#v}"
+          XPI_FILE=$(ls web-ext-artifacts/*.xpi | head -n 1)
+          XPI_NAME=$(basename "$XPI_FILE")
+          export DOWNLOAD_URL="https://github.com/Orville610/firefox-heic-viewer/releases/download/${TAG}/${XPI_NAME}"
+
+          node -e '
+            const fs = require("fs");
+            const file = "updates.json";
+            const addonId = "heic-viewer@rville.dev";
+            const version = process.env.VERSION;
+            const updateLink = process.env.DOWNLOAD_URL;
+
+            let data = { addons: {} };
+            if (fs.existsSync(file)) {
+              data = JSON.parse(fs.readFileSync(file, "utf8"));
+            }
+            if (!data.addons[addonId]) {
+              data.addons[addonId] = { updates: [] };
+            }
+
+            const updates = data.addons[addonId].updates.filter(u => u.version !== version);
+            updates.push({ version, update_link: updateLink });
+            data.addons[addonId].updates = updates;
+
+            fs.writeFileSync(file, JSON.stringify(data, null, 2) + "\n");
+          '
+
+      - name: Commit and push updates.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add updates.json
+          if git diff --cached --quiet; then
+            echo "No changes to updates.json"
+          else
+            git commit -m "chore: update updates.json for ${GITHUB_REF_NAME}"
+            git push origin main
+          fi

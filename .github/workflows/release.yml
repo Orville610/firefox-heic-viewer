@@ -23,6 +23,16 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Validate AMO signing credentials
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [[ -z "$WEB_EXT_API_KEY" || -z "$WEB_EXT_API_SECRET" ]]; then
+            echo "::error::AMO signing credentials are missing. Configure the AMO_JWT_ISSUER and AMO_JWT_SECRET repository secrets."
+            exit 1
+          fi
+
       - name: Install web-ext
         run: npm install --global web-ext
 

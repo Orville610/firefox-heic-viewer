@@ -1,6 +1,7 @@
 const HEIC_REGEX = /\.(heic|heif)(\?|#|$)/i;
 let heifInstance = null;
-const decodedCache = new Map(); // cache agar tidak decode ulang URL yang sama
+const decodedCache = new Map(); // hasil PNG 1:1 (lossless)
+const pendingJobs = new Map();  // cegah decode dobel untuk URL yang sama
 
 async function getHeif() {
 	if (!heifInstance) {
@@ -9,43 +10,54 @@ async function getHeif() {
 	return heifInstance;
 }
 
-async function decodeHeicToDataUrl(url) {
+async function decodeHeicToPng(url) {
 	if (decodedCache.has(url)) return decodedCache.get(url);
+	if (pendingJobs.has(url)) return pendingJobs.get(url);
 
-	const res = await fetch(url);
-	if (!res.ok) throw new Error(`HTTP ${res.status}`);
-	const buffer = await res.arrayBuffer();
-	const fileBytes = new Uint8Array(buffer);
+	const job = (async () => {
+		const res = await fetch(url, { cache: "force-cache" });
+		if (!res.ok) throw new Error(`HTTP ${res.status}`);
+		const buffer = await res.arrayBuffer();
+		const fileBytes = new Uint8Array(buffer);
 
-	const heif = await getHeif();
-	const decoder = new heif.HeifDecoder();
-	const data = decoder.decode(fileBytes);
-	if (!data || data.length === 0) {
-		throw new Error("Format HEIC tidak valid atau kosong");
-	}
+		const heif = await getHeif();
+		const decoder = new heif.HeifDecoder();
+		const data = decoder.decode(fileBytes);
+		if (!data || data.length === 0) {
+			throw new Error("Format HEIC tidak valid atau kosong");
+		}
 
-	const img = data[0];
-	const width = img.get_width();
-	const height = img.get_height();
+		const img = data[0];
+		const width = img.get_width();
+		const height = img.get_height();
 
-	const canvas = document.createElement("canvas");
-	canvas.width = width;
-	canvas.height = height;
+		const canvas = document.createElement("canvas");
+		canvas.width = width;
+		canvas.height = height;
 
-	const ctx = canvas.getContext("2d");
-	const imageData = ctx.createImageData(width, height);
+		const ctx = canvas.getContext("2d");
+		const imageData = ctx.createImageData(width, height);
 
-	await new Promise((resolve, reject) => {
-		img.display(imageData, (displayData) => {
-			if (!displayData) return reject(new Error("Processing error!"));
-			resolve();
+		await new Promise((resolve, reject) => {
+			img.display(imageData, (displayData) => {
+				if (!displayData) return reject(new Error("Processing error!"));
+				resolve();
+			});
 		});
-	});
 
-	ctx.putImageData(imageData, 0, 0);
-	const dataUrl = canvas.toDataURL("image/png");
-	decodedCache.set(url, dataUrl);
-	return dataUrl;
+		ctx.putImageData(imageData, 0, 0);
+		// Tetap lossless PNG (1:1 tanpa kompresi lossy)
+		const dataUrl = canvas.toDataURL("image/png");
+		decodedCache.set(url, dataUrl);
+		return dataUrl;
+	})();
+
+	pendingJobs.set(url, job);
+	try {
+		return await job;
+	} finally {
+		pendingJobs.delete(url);
+	}
 }
 
 // 1. Cegat pembukaan URL .heic langsung di tab baru
@@ -75,7 +87,7 @@ browser.webRequest.onHeadersReceived.addListener(
 
 		const ct = ctHeader.value.toLowerCase();
 		if (ct.includes("image/heic") || ct.includes("image/heif")) {
-			decodeHeicToDataUrl(details.url)
+			decodeHeicToPng(details.url)
 				.then((dataUrl) => {
 					browser.tabs
 						.sendMessage(details.tabId, {

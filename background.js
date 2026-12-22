@@ -1,3 +1,4 @@
+const MAX_CACHE = 20;
 const cache = new Map();
 const inFlight = new Map();
 
@@ -5,14 +6,25 @@ function isHeicUrl(url) {
   return /\.(heic|heif)(\?|#|$)/i.test(url);
 }
 
-function isHeicContentType(headers) {
-  if (!headers) return false;
-  const ct = headers.find((h) => h.name.toLowerCase() === "content-type");
-  if (!ct || !ct.value) return false;
-  return /image\/(heic|heif)/i.test(ct.value);
+function isHeicBuffer(buffer) {
+  if (!buffer || buffer.byteLength < 12) return false;
+  const view = new Uint8Array(buffer, 0, 12);
+  const ftyp = String.fromCharCode(view[4], view[5], view[6], view[7]);
+  if (ftyp !== "ftyp") return false;
+  const brand = String.fromCharCode(view[8], view[9], view[10], view[11]).toLowerCase();
+  return ["heic", "heix", "hevc", "hevx", "mif1", "msf1", "heif", "heim", "heis"].includes(brand);
 }
 
-async function decodeHeicToPngDataUrl(buffer) {
+function setCache(key, blob) {
+  if (cache.has(key)) cache.delete(key);
+  cache.set(key, blob);
+  if (cache.size > MAX_CACHE) {
+    const oldestKey = cache.keys().next().value;
+    cache.delete(oldestKey);
+  }
+}
+
+async function decodeHeicToBlob(buffer, maxDim = 0) {
   const decoder = new libheif.HeifDecoder();
   const data = decoder.decode(new Uint8Array(buffer));
   if (!data || !data.length) {
@@ -23,45 +35,75 @@ async function decodeHeicToPngDataUrl(buffer) {
   const width = image.get_width();
   const height = image.get_height();
 
-  const canvas = document.createElement("canvas");
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext("2d");
-  const imageData = ctx.createImageData(width, height);
+  const srcCanvas = document.createElement("canvas");
+  srcCanvas.width = width;
+  srcCanvas.height = height;
+  const srcCtx = srcCanvas.getContext("2d");
+  const imageData = srcCtx.createImageData(width, height);
 
   await new Promise((resolve, reject) => {
     image.display(imageData, (displayData) => {
-      if (!displayData) return reject(new Error("HEIC decode display failed."));
+      if (!displayData) return reject(new Error("HEIC decode failed."));
       resolve();
     });
   });
 
-  ctx.putImageData(imageData, 0, 0);
-  return canvas.toDataURL("image/png");
+  srcCtx.putImageData(imageData, 0, 0);
+
+  let targetCanvas = srcCanvas;
+  if (maxDim > 0 && (width > maxDim || height > maxDim)) {
+    const ratio = Math.min(maxDim / width, maxDim / height);
+    const dstCanvas = document.createElement("canvas");
+    dstCanvas.width = Math.round(width * ratio);
+    dstCanvas.height = Math.round(height * ratio);
+    dstCanvas.getContext("2d").drawImage(srcCanvas, 0, 0, dstCanvas.width, dstCanvas.height);
+    targetCanvas = dstCanvas;
+    srcCanvas.width = 0;
+    srcCanvas.height = 0;
+  }
+
+  const blob = await new Promise((resolve) =>
+    targetCanvas.toBlob(resolve, maxDim > 0 ? "image/webp" : "image/png", 0.9)
+  );
+
+  targetCanvas.width = 0;
+  targetCanvas.height = 0;
+
+  if (!blob) throw new Error("Failed to encode image.");
+  return blob;
 }
 
-async function fetchAndDecode(url) {
-  if (cache.has(url)) return cache.get(url);
-  if (inFlight.has(url)) return inFlight.get(url);
+async function fetchAndDecode(url, maxDim = 0) {
+  const cacheKey = `${url}|${maxDim}`;
+  if (cache.has(cacheKey)) {
+    const blob = cache.get(cacheKey);
+    setCache(cacheKey, blob);
+    return blob;
+  }
+  if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
 
   const task = (async () => {
     const res = await fetch(url);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const buffer = await res.arrayBuffer();
-    const dataUrl = await decodeHeicToPngDataUrl(buffer);
-    cache.set(url, dataUrl);
-    return dataUrl;
+
+    if (!isHeicBuffer(buffer)) {
+      return null;
+    }
+
+    const blob = await decodeHeicToBlob(buffer, maxDim);
+    setCache(cacheKey, blob);
+    return blob;
   })();
 
-  inFlight.set(url, task);
+  inFlight.set(cacheKey, task);
   try {
     return await task;
   } finally {
-    inFlight.delete(url);
+    inFlight.delete(cacheKey);
   }
 }
 
-// Intercept direct .heic/.heif link navigation and redirect to built-in viewer
 browser.webRequest.onBeforeRequest.addListener(
   (details) => {
     if (details.type !== "main_frame") return {};
@@ -77,29 +119,14 @@ browser.webRequest.onBeforeRequest.addListener(
   ["blocking"]
 );
 
-// Detect HEIC/HEIF images without file extension via Content-Type header (e.g., TikTok CDN)
-browser.webRequest.onHeadersReceived.addListener(
-  (details) => {
-    if (details.type !== "image") return;
-    if (!isHeicContentType(details.responseHeaders)) return;
-
-    if (details.tabId >= 0) {
-      browser.tabs
-        .sendMessage(details.tabId, {
-          type: "HEIC_IMAGE_DETECTED",
-          url: details.url,
-        })
-        .catch(() => {});
-    }
-  },
-  { urls: ["<all_urls>"] },
-  ["responseHeaders"]
-);
-
 browser.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg && msg.type === "DECODE_HEIC" && msg.url) {
-    fetchAndDecode(msg.url)
-      .then((dataUrl) => sendResponse({ ok: true, dataUrl }))
+    const maxDim = msg.fullRes ? 0 : 1280;
+    fetchAndDecode(msg.url, maxDim)
+      .then((blob) => {
+        if (!blob) return sendResponse({ ok: false, skipped: true });
+        sendResponse({ ok: true, blob });
+      })
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }

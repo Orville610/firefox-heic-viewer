@@ -15,11 +15,12 @@
     const res = await browser.runtime.sendMessage({
       type: "DECODE_HEIC",
       url,
+      fullRes: true,
     });
-    if (!res || !res.ok || !res.dataUrl) {
+    if (!res || !res.ok || !res.blob) {
       throw new Error(res?.error || "Failed to decode image.");
     }
-    imgEl.src = res.dataUrl;
+    imgEl.src = URL.createObjectURL(res.blob);
     imgEl.style.display = "block";
     statusEl.style.display = "none";
   } catch (err) {

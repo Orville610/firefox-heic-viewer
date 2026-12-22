@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF7139" />
+      <stop offset="50%" stop-color="#FF3B30" />
+      <stop offset="100%" stop-color="#8A2BE2" />
+    </linearGradient>
+    <linearGradient id="card" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E1E2E" stop-opacity="0.92" />
+      <stop offset="100%" stop-color="#141422" stop-opacity="0.96" />
+    </linearGradient>
+  </defs>
+
+  
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" />
+
+  
+  <rect x="14" y="14" width="100" height="100" rx="22" fill="url(#card)" />
+
+  
+  <circle cx="42" cy="40" r="10" fill="#FFD166" />
+
+  
+  <path d="M22 76 L46 48 L64 68 L80 52 L106 76 Z" fill="#FF7139" opacity="0.95" />
+  <path d="M22 76 L46 48 L64 68 L52 76 Z" fill="#FFA07A" opacity="0.45" />
+
+  
+  <rect x="26" y="80" width="76" height="24" rx="8" fill="#FFFFFF" />
+  <text x="64" y="97" font-family="Segoe UI, Arial, sans-serif" font-size="16" font-weight="800" fill="#1E1E2E" text-anchor="middle" letter-spacing="1.5">HEIC</text>
+</svg>

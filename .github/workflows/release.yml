@@ -1,0 +1,59 @@
+name: Production Release (AMO)
+
+on:
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "AMO release channel"
+        required: true
+        default: "listed"
+        type: choice
+        options:
+          - listed
+          - unlisted
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install web-ext
+        run: npm install -g web-ext
+
+      - name: Lint extension
+        run: web-ext lint --source-dir=. --ignore-files=".git/**" ".github/**" "web-ext-artifacts/**"
+
+      - name: Build production package
+        run: web-ext build --source-dir=. --artifacts-dir=web-ext-artifacts --overwrite-dest --ignore-files=".git/**" ".github/**" "web-ext-artifacts/**"
+
+      - name: Upload production artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: heic-viewer-production
+          path: web-ext-artifacts/*.zip
+
+      - name: Submit to Mozilla Add-ons (AMO)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
+          WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          if [ -z "$WEB_EXT_API_KEY" ] || [ -z "$WEB_EXT_API_SECRET" ]; then
+            echo "AMO API secrets not set; skipping upload."
+            exit 0
+          fi
+          web-ext sign \
+            --source-dir=. \
+            --artifacts-dir=web-ext-artifacts \
+            --channel="${{ github.event.inputs.channel || 'listed' }}" \
+            --ignore-files=".git/**" ".github/**" "web-ext-artifacts/**"

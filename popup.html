@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      width: 300px;
+      padding: 16px;
+      background: #14141c;
+      color: #f3f4f6;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    .header {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .header img {
+      width: 28px;
+      height: 28px;
+      border-radius: 7px;
+    }
+    .title {
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .subtitle {
+      font-size: 11px;
+      color: #9ca3af;
+    }
+    .badge {
+      margin-left: auto;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(16, 185, 129, 0.16);
+      color: #34d399;
+      border: 1px solid rgba(52, 211, 153, 0.3);
+    }
+    label {
+      display: block;
+      font-size: 11px;
+      color: #9ca3af;
+      margin-bottom: 6px;
+    }
+    input {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: #1e1e2a;
+      color: #fff;
+      font-size: 12px;
+      outline: none;
+      margin-bottom: 10px;
+    }
+    input:focus {
+      border-color: #ff7139;
+    }
+    button {
+      width: 100%;
+      padding: 9px;
+      border: none;
+      border-radius: 8px;
+      background: #ff7139;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover {
+      background: #ff8555;
+    }
+    .hint {
+      margin-top: 12px;
+      font-size: 11px;
+      color: #6b7280;
+      line-height: 1.4;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <img src="icons/icon.svg" alt="HEIC" />
+    <div>
+      <div class="title">HEIC Viewer</div>
+      <div class="subtitle">v1.2.4 • Active</div>
+    </div>
+    <span class="badge">ON</span>
+  </div>
+
+  <form id="openForm">
+    <label for="urlInput">Open direct HEIC / HEIF URL</label>
+    <input id="urlInput" type="url" placeholder="https://example.com/photo.heic" required />
+    <button type="submit">Open in Full Viewer</button>
+  </form>
+
+  <div class="hint">
+    Tip: Right-click any HEIC image and choose <strong>Open in HEIC Viewer</strong>.
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

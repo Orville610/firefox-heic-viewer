@@ -33,12 +33,8 @@ jobs:
         run: |
           web-ext sign \
             --channel=listed \
+            --approval-timeout=0 \
             --source-dir=. \
             --artifacts-dir=./web-ext-artifacts \
             --amo-metadata=amo-metadata.json \
             --ignore-files="updates.json" ".github/**" "README.md" "amo-metadata.json"
-
-      - name: Upload XPI to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: web-ext-artifacts/*.xpi

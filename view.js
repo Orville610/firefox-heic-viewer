@@ -1,38 +1,28 @@
-(async () => {
-	const HEIC_REGEX = /\.(heic|heif)(\?|#|$)/i;
-	const urlParams = new URLSearchParams(window.location.search);
-	const src = urlParams.get("src");
+(async function () {
+  const params = new URLSearchParams(window.location.search);
+  const url = params.get("url");
+  const statusEl = document.getElementById("status");
+  const imgEl = document.getElementById("preview");
 
-	if (!src || !HEIC_REGEX.test(src)) return;
+  if (!url) {
+    statusEl.textContent = "No HEIC image URL provided.";
+    return;
+  }
 
-	const heif = await libheif();
-	const res = await fetch(src);
-	const buffer = await res.arrayBuffer();
-	const file = new Uint8Array(buffer);
+  document.title = url.split("/").pop()?.split("?")[0] || "HEIC Viewer";
 
-	const decoder = new heif.HeifDecoder();
-	const data = decoder.decode(file);
-	if (!data || data.length === 0) return;
-
-	const img = data[0];
-	const width = img.get_width();
-	const height = img.get_height();
-
-	const canvas = document.getElementById("canvas");
-	canvas.width = width;
-	canvas.height = height;
-
-	const context = canvas.getContext("2d");
-	const imageData = context.createImageData(width, height);
-
-	await new Promise((resolve, reject) => {
-		img.display(imageData, (displayData) => {
-			if (!displayData) {
-				return reject(new Error("Processing error!"));
-			}
-			resolve();
-		});
-	});
-
-	context.putImageData(imageData, 0, 0);
+  try {
+    const res = await browser.runtime.sendMessage({
+      type: "DECODE_HEIC",
+      url,
+    });
+    if (!res || !res.ok || !res.dataUrl) {
+      throw new Error(res?.error || "Failed to decode image.");
+    }
+    imgEl.src = res.dataUrl;
+    imgEl.style.display = "block";
+    statusEl.style.display = "none";
+  } catch (err) {
+    statusEl.textContent = `Error: ${err.message}`;
+  }
 })();

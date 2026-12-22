@@ -1,43 +1,67 @@
-(() => {
-	const readyMap = new Map();
+const processed = new Set();
 
-	function applyImage(imgEl, url, dataUrl) {
-		const src = imgEl.getAttribute("src") || "";
-		const srcset = imgEl.getAttribute("srcset") || "";
-		if (src === url || srcset.includes(url)) {
-			imgEl.src = dataUrl;
-			imgEl.removeAttribute("srcset");
-		}
-	}
+function isHeicUrl(url) {
+  return /\.(heic|heif)(\?|#|$)/i.test(url);
+}
 
-	// Terima gambar PNG yang sudah selesai di-decode dari background.js
-	browser.runtime.onMessage.addListener((message) => {
-		if (message.type === "HEIC_READY" && message.url && message.dataUrl) {
-			readyMap.set(message.url, message.dataUrl);
-			document.querySelectorAll("img").forEach((imgEl) => {
-				applyImage(imgEl, message.url, message.dataUrl);
-			});
-		}
-	});
+async function replaceImg(img, sourceUrl) {
+  if (!sourceUrl || processed.has(sourceUrl)) return;
+  processed.add(sourceUrl);
 
-	// Pantau jika React di TikTok merender ulang elemen <img>
-	const observer = new MutationObserver((mutations) => {
-		if (readyMap.size === 0) return;
-		for (const mutation of mutations) {
-			for (const node of mutation.addedNodes) {
-				if (node.nodeType !== 1) continue;
-				const imgs = node.tagName === "IMG" ? [node] : node.querySelectorAll?.("img") || [];
-				for (const imgEl of imgs) {
-					for (const [url, dataUrl] of readyMap.entries()) {
-						applyImage(imgEl, url, dataUrl);
-					}
-				}
-			}
-		}
-	});
+  try {
+    const res = await browser.runtime.sendMessage({
+      type: "DECODE_HEIC",
+      url: sourceUrl,
+    });
+    if (res && res.ok && res.dataUrl) {
+      img.removeAttribute("srcset");
+      img.src = res.dataUrl;
+    }
+  } catch (_) {
+    // Ignore transient messaging errors
+  }
+}
 
-	observer.observe(document.documentElement, {
-		childList: true,
-		subtree: true,
-	});
-})();
+function scanImages(root = document) {
+  const imgs = root.querySelectorAll("img");
+  for (const img of imgs) {
+    const candidate = img.currentSrc || img.src;
+    if (candidate && isHeicUrl(candidate)) {
+      replaceImg(img, candidate);
+    }
+  }
+}
+
+browser.runtime.onMessage.addListener((msg) => {
+  if (msg && msg.type === "HEIC_IMAGE_DETECTED" && msg.url) {
+    const imgs = document.querySelectorAll("img");
+    for (const img of imgs) {
+      if (img.currentSrc === msg.url || img.src === msg.url) {
+        replaceImg(img, msg.url);
+      }
+    }
+  }
+});
+
+scanImages();
+
+const observer = new MutationObserver((mutations) => {
+  for (const mutation of mutations) {
+    for (const node of mutation.addedNodes) {
+      if (node.nodeType !== Node.ELEMENT_NODE) continue;
+      if (node.tagName === "IMG") {
+        const candidate = node.currentSrc || node.src;
+        if (candidate && isHeicUrl(candidate)) {
+          replaceImg(node, candidate);
+        }
+      } else {
+        scanImages(node);
+      }
+    }
+  }
+});
+
+observer.observe(document.documentElement, {
+  childList: true,
+  subtree: true,
+});

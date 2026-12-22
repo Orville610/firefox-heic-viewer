@@ -1,3 +1,12 @@
-A firefox addon that allows users to view .heic files in-browser using libheif-js. Requires Manifest V2.
+# HEIC Viewer for Firefox
 
-The release workflow signs the add-on with Mozilla's Add-ons API. Configure the repository secrets `AMO_JWT_ISSUER` and `AMO_JWT_SECRET` with the API credentials before pushing a release tag.
+Preview HEIC/HEIF images inline across websites and open direct `.heic` / `.heif` links directly in Firefox without downloading them first.
+
+## Features
+- **Inline Image Preview:** Detects and decodes embedded HEIC/HEIF images, including URLs without a `.heic` extension via HTTP `Content-Type` headers.
+- **Direct Link Viewer:** Opens direct `.heic` / `.heif` links in a built-in viewer tab.
+- **Lossless 1:1 Decoding:** Renders HEIC/HEIF images locally to PNG using `libheif.js`.
+- **100% Local Processing:** No images or user data leave your browser.
+
+## License
+All Rights Reserved — see `LICENSE` for details.

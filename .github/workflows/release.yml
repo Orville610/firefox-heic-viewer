@@ -56,4 +56,5 @@ jobs:
             --source-dir=. \
             --artifacts-dir=web-ext-artifacts \
             --channel="${{ github.event.inputs.channel || 'listed' }}" \
+            --amo-metadata=amo-metadata.json \
             --ignore-files=".git/**" ".github/**" "web-ext-artifacts/**"

@@ -1,15 +1,19 @@
-const processed = new Set();
-const pendingImgs = new WeakMap();
+const processedEls = new WeakSet();
+let pendingImgs = new WeakMap();
 let lastRightClickUrl = null;
+let isInlinePreviewEnabled = true;
+let mutationObserver = null;
 
 function isHeicUrl(url) {
   return /\.(heic|heif)(\?|#|$)/i.test(url);
 }
 
 async function replaceImg(img, sourceUrl) {
-  if (!sourceUrl || processed.has(sourceUrl)) return;
+  if (!isInlinePreviewEnabled) return;
+  if (!img || !sourceUrl || processedEls.has(img)) return;
   if (sourceUrl.startsWith("data:") || sourceUrl.startsWith("blob:")) return;
-  processed.add(sourceUrl);
+
+  processedEls.add(img);
 
   try {
     const res = await browser.runtime.sendMessage({
@@ -17,19 +21,32 @@ async function replaceImg(img, sourceUrl) {
       url: sourceUrl,
       fullRes: false,
     });
+
+    if (!isInlinePreviewEnabled) {
+      processedEls.delete(img);
+      return;
+    }
+
     if (res && res.ok && res.blob) {
       const objectUrl = URL.createObjectURL(res.blob);
       img.dataset.heicOriginalUrl = sourceUrl;
       img.removeAttribute("srcset");
       img.src = objectUrl;
+    } else if (!res || !res.skipped) {
+      processedEls.delete(img);
     }
-  } catch (_) {}
+  } catch (err) {
+    processedEls.delete(img);
+    console.warn("[HEIC Viewer] replaceImg error:", sourceUrl, err);
+  }
 }
 
 async function replaceBgImage(el, sourceUrl) {
-  if (!sourceUrl || processed.has(`bg|${sourceUrl}`)) return;
+  if (!isInlinePreviewEnabled) return;
+  if (!el || !sourceUrl || processedEls.has(el)) return;
   if (sourceUrl.startsWith("data:") || sourceUrl.startsWith("blob:")) return;
-  processed.add(`bg|${sourceUrl}`);
+
+  processedEls.add(el);
 
   try {
     const res = await browser.runtime.sendMessage({
@@ -37,17 +54,28 @@ async function replaceBgImage(el, sourceUrl) {
       url: sourceUrl,
       fullRes: false,
     });
+
+    if (!isInlinePreviewEnabled) {
+      processedEls.delete(el);
+      return;
+    }
+
     if (res && res.ok && res.blob) {
       const objectUrl = URL.createObjectURL(res.blob);
       el.dataset.heicOriginalUrl = sourceUrl;
       el.style.backgroundImage = `url("${objectUrl}")`;
+    } else if (!res || !res.skipped) {
+      processedEls.delete(el);
     }
-  } catch (_) {}
+  } catch (err) {
+    processedEls.delete(el);
+    console.warn("[HEIC Viewer] replaceBgImage error:", sourceUrl, err);
+  }
 }
 
-// Decode gambar hanya saat sudah dekat dengan layar (hemat CPU & RAM)
 const observer = new IntersectionObserver(
   (entries) => {
+    if (!isInlinePreviewEnabled) return;
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
       const img = entry.target;
@@ -63,17 +91,19 @@ const observer = new IntersectionObserver(
 );
 
 function queueImg(img, sourceUrl) {
-  if (!sourceUrl || processed.has(sourceUrl)) return;
+  if (!isInlinePreviewEnabled) return;
+  if (!img || !sourceUrl || processedEls.has(img)) return;
   if (sourceUrl.startsWith("data:") || sourceUrl.startsWith("blob:")) return;
   if (pendingImgs.has(img)) return;
   pendingImgs.set(img, sourceUrl);
   observer.observe(img);
 }
 
-// Tangkap gambar yang gagal dimuat Firefox (termasuk CDN tanpa ekstensi .heic)
+// Tangkap gambar yang gagal dimuat Firefox (termasuk CDN TikTok tanpa ekstensi .heic)
 document.addEventListener(
   "error",
   (event) => {
+    if (!isInlinePreviewEnabled) return;
     const img = event.target;
     if (!img || img.tagName !== "IMG") return;
     const candidate = img.currentSrc || img.src;
@@ -99,8 +129,11 @@ browser.runtime.onMessage.addListener((msg) => {
 });
 
 function scanPage(root = document) {
+  if (!isInlinePreviewEnabled) return;
+
   const imgs = root.querySelectorAll("img");
   for (const img of imgs) {
+    if (processedEls.has(img)) continue;
     const candidate = img.currentSrc || img.src;
     if (!candidate) continue;
 
@@ -111,6 +144,7 @@ function scanPage(root = document) {
 
   const bgNodes = root.querySelectorAll('[style*="heic" i], [style*="heif" i]');
   for (const el of bgNodes) {
+    if (processedEls.has(el)) continue;
     const bg = getComputedStyle(el).backgroundImage;
     const match = bg && bg.match(/url\(["']?([^"')]+)["']?\)/i);
     if (match && match[1] && isHeicUrl(match[1])) {
@@ -119,6 +153,69 @@ function scanPage(root = document) {
   }
 }
 
-scanPage();
-setTimeout(() => scanPage(), 1500);
-setTimeout(() => scanPage(), 3500);
+function startObservers() {
+  if (!isInlinePreviewEnabled) return;
+  scanPage();
+
+  if (!mutationObserver) {
+    mutationObserver = new MutationObserver((mutations) => {
+      if (!isInlinePreviewEnabled) return;
+      for (const m of mutations) {
+        for (const node of m.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.tagName === "IMG") {
+            const candidate = node.currentSrc || node.src;
+            if (candidate && (isHeicUrl(candidate) || (node.complete && node.naturalWidth === 0))) {
+              queueImg(node, candidate);
+            }
+          } else if (node.querySelectorAll) {
+            scanPage(node);
+          }
+        }
+      }
+    });
+    mutationObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
+  }
+}
+
+function stopObservers() {
+  observer.disconnect();
+  if (mutationObserver) {
+    mutationObserver.disconnect();
+    mutationObserver = null;
+  }
+  pendingImgs = new WeakMap();
+}
+
+// 1. Cek status awal saat halaman dimuat
+(async () => {
+  try {
+    const res = await browser.storage.local.get({ enabled: true });
+    isInlinePreviewEnabled = res.enabled;
+  } catch (_) {
+    isInlinePreviewEnabled = true;
+  }
+
+  if (isInlinePreviewEnabled) {
+    startObservers();
+    setTimeout(() => scanPage(), 1500);
+    setTimeout(() => scanPage(), 3500);
+  }
+})();
+
+// 2. Dengarkan perubahan toggle dari popup secara real-time
+browser.storage.onChanged.addListener((changes, areaName) => {
+  if (areaName !== "local" || !changes.enabled) return;
+
+  isInlinePreviewEnabled = changes.enabled.newValue;
+
+  if (isInlinePreviewEnabled) {
+    pendingImgs = new WeakMap();
+    startObservers();
+  } else {
+    stopObservers();
+  }
+});
